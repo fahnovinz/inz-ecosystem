@@ -36,6 +36,32 @@ npm run dev
 
 Buka `http://localhost:5173`. Untuk build produksi: `npm run build`, lalu `npm run preview`.
 
+### Windows: error "An Application Control policy has blocked this file"
+
+Kalau `npm run dev` gagal dengan pesan `Cannot find native binding` dan di bawahnya ada
+`An Application Control policy has blocked this file ... rolldown-binding.win32-x64-msvc.node`,
+berarti Windows (biasanya **Smart App Control**) memblokir modul native milik Rolldown,
+bundler di dalam Vite 8. Saran "hapus package-lock.json" di pesan error itu tidak akan
+menolong. Ada dua jalan keluar:
+
+1. **Pakai Rolldown versi WebAssembly** (tanpa mengubah pengaturan Windows):
+
+   ```powershell
+   npm run setup:wasm
+   npm run dev
+   ```
+
+   Versi WebAssembly dijalankan oleh `node.exe` sendiri, jadi tidak diblokir. Sedikit lebih
+   lambat saat start, tapi tidak memengaruhi FPS di browser. Peringatan
+   `ExperimentalWarning: WASI` di terminal boleh diabaikan. Ulangi `npm run setup:wasm`
+   setiap kali habis menjalankan `npm install`. `npm run build` juga tetap jalan, karena
+   kalau lightningcss diblokir, CSS cukup tidak di-minify.
+2. **Matikan Smart App Control**: *Windows Security → App & browser control → Smart App
+   Control → Off*. Semua modul native lalu jalan normal. Trade-off: perlindungan Windows
+   berkurang, dan di sebagian versi Windows 11 fitur ini tidak bisa dinyalakan lagi tanpa
+   reset/instal ulang Windows. Kalau laptop dikelola kantor (kebijakan WDAC), opsi ini
+   biasanya tidak tersedia; pakai opsi 1.
+
 ### Parameter URL (untuk tes)
 
 | Parameter | Efek |
@@ -131,6 +157,7 @@ src/
   postfx/postfx.js     bloom, color grading, tone mapping, FXAA, vignette, grain
   ui/panel.js          panel kontrol bawah (Tweakpane + plugin-essentials)
   ui/hud.js            badge backend + FPS
+scripts/setup-wasm.mjs pasang Rolldown versi WebAssembly (untuk Windows yang memblokir modul native)
 ```
 
 ## Catatan teknis
