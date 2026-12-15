@@ -9,9 +9,26 @@ tidak punya WebGPU, renderer otomatis jatuh ke WebGL2 dengan shader yang sama.
 
 ## Menjalankan
 
-Butuh Node.js 18+.
+Butuh Node.js **20.19+ atau 22.12+** (syarat Vite 8; cek dengan `node -v`) dan Git.
+
+Semua perintah npm harus dijalankan **di dalam folder `apps/ocean-voyage`**, tempat
+`package.json` berada. Kalau dijalankan di folder lain, npm akan gagal dengan error
+`ENOENT ... package.json`.
 
 ```bash
+git clone -b claude/zen-faraday-bxynzw https://github.com/fahnovinz/inz-ecosystem.git
+cd inz-ecosystem/apps/ocean-voyage
+npm install
+npm run dev
+```
+
+Kalau repositori sudah pernah di-clone, cukup ambil versi terbaru:
+
+```bash
+cd inz-ecosystem
+git fetch origin
+git checkout claude/zen-faraday-bxynzw
+git pull
 cd apps/ocean-voyage
 npm install
 npm run dev
