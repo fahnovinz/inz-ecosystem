@@ -4,8 +4,8 @@ Scene laut sinematik di browser: kapal berlayar di laut lepas dengan langit bera
 Dibangun dengan three.js `WebGPURenderer` + TSL (Three Shading Language). Kalau browser
 tidak punya WebGPU, renderer otomatis jatuh ke WebGL2 dengan shader yang sama.
 
-> Status: **Fase 2 selesai** (setup, langit, laut). Kapal, kamera chase, post-processing,
-> dan panel kontrol menyusul di fase berikutnya.
+> Status: **Fase 3 selesai** (langit, laut, kapal perusak + jejak buih). Kamera chase,
+> post-processing, dan panel kontrol menyusul di Fase 4.
 
 ## Menjalankan
 
@@ -28,7 +28,7 @@ Buka `http://localhost:5173`. Untuk build produksi: `npm run build`, lalu `npm r
 | `?water=nordicSlate` | Preset air awal: `nordicSlate`, `tropical`, `deepOcean` |
 | `?t=20` | Bekukan waktu simulasi laut di detik ke-20 (untuk membandingkan screenshot) |
 | `?buoys` | Tampilkan 9 pelampung debug di tinggi air hasil hitungan CPU |
-| `?debug=foam` | Tampilan debug laut: `foam`, `normal`, atau `height` |
+| `?debug=foam` | Tampilan debug laut: `foam`, `normal`, `height`, atau `wake` (R = buih, G = aerasi, B = slick) |
 
 Parameter bisa digabung, misalnya `?light=goldenHour&water=tropical`.
 
@@ -37,11 +37,33 @@ Arahkan kursor ke badge oranye untuk melihat alasan fallback.
 
 ## Kontrol (sementara)
 
+Kamera orbit ikut bergeser bersama kapal. Kamera chase dan panel kontrol datang di Fase 4.
+
 | Input | Aksi |
 |-------|------|
 | Drag mouse / sentuh | Putar kamera (orbit) |
 | Scroll / pinch | Zoom |
 | `F` | Tampilkan/sembunyikan FPS |
+
+## Mengganti model kapal
+
+Taruh file `ship.glb` di `public/models/`. Saat start, aplikasi memeriksa file itu. Kalau ada,
+model dimuat dengan `GLTFLoader`. Kalau tidak ada atau gagal dimuat, kapal perusak prosedural
+bawaan yang dipakai.
+
+Atur orientasi, skala, dan garis air di `config.ship.model` (`src/config.js`):
+
+| Kunci | Arti |
+|-------|------|
+| `url` | Lokasi model, default `/models/ship.glb` |
+| `rotationY` | Rotasi (derajat) supaya haluan menghadap -Z |
+| `scale` | Skala seragam |
+| `fitLength` | Kalau diisi, model diskalakan supaya panjangnya sekian meter |
+| `waterlineOffset` | Geser naik/turun (m) supaya garis air di y = 0 |
+
+Panjang dan lebar dibaca dari bounding box, lalu dipakai untuk titik apung dan lebar wake.
+Detail dan catatan lisensi ada di [`public/models/README.md`](public/models/README.md).
+Pakai hanya model dengan lisensi yang jelas (misalnya CC0 atau CC-BY).
 
 ## Struktur
 
@@ -58,7 +80,14 @@ src/
   ocean/waveBaker.js   bake gelombang ke tekstur: compute (WebGPU) / fragment (WebGL2)
   ocean/oceanMesh.js   mesh polar yang mengikuti kamera
   ocean/oceanMaterial.js shading laut (TSL)
+  ocean/wake.js        jejak kapal: buih turbulen, lengan & gelombang Kelvin, slick
   ocean/ocean.js       penyatu modul laut
+  sky/sunLight.js      lampu matahari + langit untuk objek (warna dari modul langit)
+  ship/hullShape.js    bentuk lambung (dipakai geometri kapal & wake)
+  ship/destroyerModel.js kapal perusak prosedural gaya kelas Arleigh Burke
+  ship/shipMaterials.js material kapal (cat haze gray, boot topping, dek helikopter)
+  ship/shipLoader.js   muat GLB dari public/models, fallback ke kapal prosedural
+  ship/ship.js         gerak maju + apung (heave, pitch, roll)
   ui/hud.js            badge backend + FPS
 ```
 
@@ -75,9 +104,9 @@ src/
   periodik sempurna dan bisa di-bake ke tekstur berulang setiap frame. Di WebGPU bake
   memakai compute shader; di WebGL2 rumus TSL yang sama dijalankan sebagai pass fragment.
   Hasil kedua backend identik (diuji dengan `?t=`).
-- **Apung (persiapan Fase 3)**: kaskade swell dan wind menggeser mesh, dan rumus yang
-  sama dievaluasi di CPU (`ocean.heightAt(x, z)`), jadi kapal nanti duduk tepat di
-  permukaan tanpa readback GPU. `?buoys` memperlihatkannya.
+- **Apung**: kaskade swell dan wind menggeser mesh, dan rumus yang sama dievaluasi di CPU
+  (`ocean.heightAt(x, z)`), jadi kapal duduk tepat di permukaan tanpa readback GPU.
+  `?buoys` memperlihatkannya.
 - **Mesh**: polar, berpusat di kamera, ~92 ribu vertex sampai radius 32 km. Kerapatan
   vertex ∝ 1/jarak, dan level mip tekstur dipilih dari jarak antar vertex supaya ombak
   yang lebih pendek dari resolusi mesh tersaring (tidak berkedip).
@@ -89,4 +118,28 @@ src/
   ke warna langit tepat di horizon.
 - **Kondisi laut ikut preset cahaya**: `waveScale`, `choppiness`, dan `fogDensity` ada di
   tiap preset cahaya, jadi Storm otomatis berombak besar dan berkabut.
-- **Aset**: tidak ada aset eksternal. Semua noise dibuat di CPU saat start.
+- **Kapal**: perusak prosedural bergaya kelas Arleigh Burke Flight IIA (155 × 20 m), dibangun
+  dari primitif: lambung flare dengan haluan miring, superstruktur bersudut dengan empat
+  panel radar oktagonal, tiang miring, dua cerobong, meriam 5 inci, VLS depan & belakang,
+  hangar, dan dek helikopter. Bukan replika presisi. Semua mesh digabung per material
+  (7 draw call).
+- **Gerak kapal**: tinggi air diambil di 8 titik lambung, lalu di-fit ke sebuah bidang
+  (kuadrat terkecil) untuk mendapat heave, pitch, dan roll. Ketiganya dijalankan lewat
+  pegas teredam dengan periode alami kapal (heave 8 s, pitch 7 s, roll 11 s), jadi kapal
+  terasa berat dan tidak ikut riak kecil. Saat badai: heave ±2,6 m, pitch dan roll sekitar ±3°.
+- **Floating origin**: kalau kapal sudah lebih dari 3,6 km dari titik 0, dunia digeser balik
+  dengan kelipatan 900 m. Fase gelombang dihitung di CPU dengan presisi double, dan semua
+  skala noise membagi habis 900 m, jadi tidak ada lompatan visual.
+- **Wake**: dihitung analitik per piksel di shader laut, tanpa render target tambahan.
+  - Buih turbulen di belakang buritan: putih pekat di dekat baling-baling, lalu pecah jadi
+    guratan yang memudar dan melebar.
+  - Garis buih di lengan Kelvin (±19,47°) dan buih bow wave di sepanjang lambung.
+  - Gelombang Kelvin transversal + divergen (solusi fase stasioner, k = g/U²·(1 + tan²θ)),
+    hanya berupa normal.
+  - Air beraerasi di jalur wake tampak lebih toska, dan riak kecilnya diredam (slick).
+
+  Noise buih menempel di air (koordinat sepanjang lintasan), jadi buih tertinggal dan tidak
+  ikut bergeser bersama kapal. Trade-off: model analitik mengasumsikan kapal berlayar lurus.
+- **Bayangan**: matahari memberi bayangan ke kapal sendiri (shadow map 2048², area ±95 m
+  mengikuti kapal). Laut tidak menerima bayangan; itu sengaja, demi performa.
+- **Aset**: tidak ada aset eksternal. Semua noise dan kapal dibuat prosedural saat start.

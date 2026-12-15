@@ -1,11 +1,15 @@
 import * as THREE from 'three/webgpu';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { fog, float, exp, length, max, normalize, positionWorld, cameraPosition } from 'three/tsl';
 import { config } from './config.js';
 import { createRenderer } from './core/renderer.js';
 import { createNoiseTexture } from './core/noiseTexture.js';
 import { PresetBlender } from './core/presetBlender.js';
 import { Sky } from './sky/sky.js';
 import { Ocean } from './ocean/ocean.js';
+import { SunLight } from './sky/sunLight.js';
+import { loadShipModel } from './ship/shipLoader.js';
+import { Ship } from './ship/ship.js';
 import { Hud } from './ui/hud.js';
 
 function showBootError(message) {
@@ -78,19 +82,71 @@ async function main() {
   const sky = new Sky(config.sky, noiseTexture);
   scene.add(sky.mesh);
 
-  const ocean = new Ocean(renderer, backend, { oceanConfig: config.ocean, sky, noiseTexture, debugView: params.get('debug') });
+  const ocean = new Ocean(renderer, backend, { oceanConfig: config.ocean, wakeConfig: config.wake, sky, noiseTexture, debugView: params.get('debug') });
   scene.add(ocean.mesh);
   console.info(`[ocean] mesh: ${ocean.meshInfo.vertexCount} vertex, ${ocean.meshInfo.ringCount} cincin`);
 
   const updateBuoys = params.has('buoys') ? createDebugBuoys(scene, ocean) : null;
   // ?t=12.5 membekukan waktu simulasi (untuk screenshot/perbandingan backend).
   const frozenTime = params.has('t') ? Number(params.get('t')) || 0 : null;
+  if (frozenTime !== null) {
+    ocean.spectrum.time = frozenTime;
+    ocean.spectrum.update(0, light.state);
+  }
+
+  // Kabut untuk objek biasa (kapal) — rumus & warna sama dengan kabut laut.
+  {
+    const viewVec = positionWorld.sub(cameraPosition);
+    const heightFactor = exp(max(cameraPosition.y, 0.0).mul(-config.ocean.shading.fogHeightFalloff));
+    const amount = float(1).sub(exp(length(viewVec).mul(ocean.uniforms.fogDensity).mul(heightFactor).negate()));
+    scene.fogNode = fog(sky.fogColor(normalize(viewVec)), amount);
+  }
+
+  // Kapal + cahaya matahari untuk kapal.
+  const shipModel = await loadShipModel(config.ship, noiseTexture);
+  const ship = new Ship({ shipConfig: config.ship, model: shipModel, ocean });
+  scene.add(ship.root);
+  ocean.setShip(ship);
+
+  if (config.ship.shadows) {
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFShadowMap;
+  }
+  const sunLight = new SunLight(config.lighting, config.ship);
+  scene.add(sunLight.group);
+
+  // Kamera orbit sementara (sebelum kamera chase Fase 4): ikut bergeser bersama kapal.
+  camera.position.add(ship.position);
+  controls.target.add(ship.position);
+  controls.update();
+  const lastShipPos = ship.position.clone();
+  const _shipDelta = new THREE.Vector3();
+
+  // Floating origin: kalau kapal sudah jauh dari titik 0, seluruh dunia digeser balik.
+  // Kuantum 900 m membuat tekstur noise (buih) tetap menyambung tanpa lompatan.
+  const REBASE_LIMIT = 3600;
+  const REBASE_QUANTUM = 900;
+  function rebaseIfNeeded() {
+    const p = ship.position;
+    if (Math.abs(p.x) < REBASE_LIMIT && Math.abs(p.z) < REBASE_LIMIT) return;
+    const dx = Math.round(p.x / REBASE_QUANTUM) * REBASE_QUANTUM;
+    const dz = Math.round(p.z / REBASE_QUANTUM) * REBASE_QUANTUM;
+    ship.rebase(dx, dz);
+    camera.position.x -= dx;
+    camera.position.z -= dz;
+    controls.target.x -= dx;
+    controls.target.z -= dz;
+    lastShipPos.x -= dx;
+    lastShipPos.z -= dz;
+    ocean.spectrum.origin.x += dx;
+    ocean.spectrum.origin.y += dz;
+  }
 
   const timer = new THREE.Timer();
   timer.connect(document);
 
   // Hook kecil untuk debugging dari konsol.
-  window.__ocean = { renderer, scene, camera, controls, sky, ocean, light, water, config, backend };
+  window.__ocean = { renderer, scene, camera, controls, sky, ocean, ship, sunLight, light, water, config, backend };
 
   renderer.setAnimationLoop((timestamp) => {
     timer.update(timestamp);
@@ -98,11 +154,21 @@ async function main() {
 
     light.update(dt);
     water.update(dt);
+
+    // Waktu beku (?t): laut & kapal diam di pose waktu tersebut.
+    const simDt = frozenTime !== null ? 0 : dt;
+    ship.update(simDt);
+    rebaseIfNeeded();
+
+    _shipDelta.subVectors(ship.position, lastShipPos).setY(0);
+    camera.position.add(_shipDelta);
+    controls.target.add(_shipDelta);
+    lastShipPos.copy(ship.position);
     controls.update();
 
     sky.update(dt, camera, light.state);
-    if (frozenTime !== null) ocean.spectrum.time = frozenTime - dt;
-    ocean.update(dt, camera, light.state, water.state);
+    ocean.update(simDt, camera, light.state, water.state);
+    sunLight.update(sky, ship.position);
     updateBuoys?.();
     renderer.toneMappingExposure = light.state.exposure;
 

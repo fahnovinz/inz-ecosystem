@@ -21,9 +21,10 @@ export const config = {
     fov: 55,
     near: 0.5,
     far: 60000,
-    // Posisi awal (dipakai sebelum kamera chase ada di Fase 4).
-    position: [0, 7, 22],
-    target: [0, 5, -40],
+    // Posisi awal relatif terhadap tengah kapal (dipakai sebelum kamera chase di Fase 4).
+    // Kamera orbit ikut bergeser bersama kapal.
+    position: [62, 30, 150],
+    target: [0, 9, -10],
   },
 
   sky: {
@@ -220,6 +221,78 @@ export const config = {
       // Skala tekstur buih (meter per ubin noise).
       textureScale: 9,
     },
+  },
+
+  ship: {
+    // Model glTF/GLB opsional. Kalau file tidak ada, dipakai kapal perusak prosedural.
+    model: {
+      url: '/models/ship.glb',
+      // Setelah rotasi ini, haluan model harus menghadap -Z.
+      rotationY: 0,
+      scale: 1,
+      // Kalau diisi (meter), model diskalakan otomatis supaya panjangnya segini.
+      fitLength: null,
+      // Geser model naik/turun (m) supaya garis air desain (y = 0) pas.
+      waterlineOffset: 0,
+    },
+
+    // Dimensi kapal prosedural: perusak kelas Arleigh Burke (Flight IIA).
+    length: 155,
+    beam: 20.1,
+    draft: 6.3,
+
+    // Kecepatan maju (m/s). 7 m/s ≈ 13.6 knot.
+    speed: 7,
+    // Arah haluan (azimuth, derajat). 0 = -Z.
+    heading: 0,
+
+    motion: {
+      // Periode alami (detik) & redaman tiap gerak. Kapal besar = lambat dan berat.
+      heavePeriod: 8,
+      heaveDamping: 0.45,
+      pitchPeriod: 7,
+      pitchDamping: 0.5,
+      rollPeriod: 11,
+      rollDamping: 0.16,
+      // Pengali sudut kemiringan dari permukaan air.
+      pitchScale: 1,
+      rollScale: 1.3,
+      // Koreksi kemudi kecil (derajat) supaya haluan tidak kaku lurus.
+      yawWander: 0.6,
+    },
+
+    shadows: true,
+    shadowMapSize: 2048,
+  },
+
+  // Cahaya untuk objek (kapal). Warna matahari & langit diambil dari modul langit.
+  lighting: {
+    sunIntensity: 9,
+    skyIntensity: 3.2,
+    // 0 = warna langit apa adanya, 1 = abu-abu netral.
+    skyDesaturate: 0.35,
+    // Warna dasar dari bawah (air laut gelap) + porsi pantulan langit horizon.
+    groundColor: [0.012, 0.02, 0.024],
+    seaReflection: 0.35,
+  },
+
+  // Jejak buih kapal.
+  wake: {
+    // Jarak (m) buih wake turbulen di belakang buritan memudar. Aerasi bertahan
+    // 1,6× lebih lama, slick (air halus) 2,5× lebih lama.
+    turbulentLength: 380,
+    // Lebar awal wake relatif setengah lebar kapal, dan pelebaran per meter.
+    turbulentWidth: 1.0,
+    spread: 0.05,
+    // Buih di lengan gelombang Kelvin (V di kiri-kanan kapal).
+    kelvinFoamLength: 230,
+    // Gelombang Kelvin (hanya normal): amplitudo (m) & jarak peluruhan (m).
+    kelvinWaveAmplitude: 0.45,
+    kelvinWaveDecay: 650,
+    // Buih di sisi lambung & haluan.
+    hullFoam: 1.0,
+    // Air beraerasi di wake (lebih terang/kehijauan).
+    aeration: 0.7,
   },
 
   // Preset warna air. Nilai warna dalam ruang linear.

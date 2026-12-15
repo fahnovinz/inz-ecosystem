@@ -30,11 +30,11 @@ import {
  * Vertex : geser mesh polar dengan kaskade yang `displace`. Level mip dipilih
  *          dari jarak antar vertex supaya gelombang yang lebih pendek dari
  *          resolusi mesh tersaring (tidak berkedip saat kamera bergerak).
- * Fragment: normal per-piksel dari turunan semua kaskade, pantulan langit
+ * Fragment: normal per-piksel dari turunan semua kaskade (+ gelombang Kelvin), pantulan langit
  *          (fungsi TSL yang sama dengan kubah langit), Fresnel, specular GGX
- *          matahari, warna badan air + subsurface di puncak ombak, buih, kabut.
+ *          matahari, warna badan air + subsurface di puncak ombak, buih (ombak + wake), kabut.
  */
-export function createOceanMaterial({ spectrum, sky, noiseTexture, meshInfo, oceanConfig, uniforms: u, debugView = null }) {
+export function createOceanMaterial({ spectrum, sky, noiseTexture, meshInfo, oceanConfig, uniforms: u, wake = null, debugView = null }) {
   const material = new THREE.MeshBasicNodeMaterial();
   material.name = 'Ocean';
   material.fog = false;
@@ -76,6 +76,9 @@ export function createOceanMaterial({ spectrum, sky, noiseTexture, meshInfo, oce
     const V = toCamera.div(dist);
     const viewDir = V.negate();
 
+    // Jejak kapal (buih, aerasi, slick, gradien gelombang Kelvin).
+    const wk = wake ? wake.evaluate(vWorld.xz, dist) : null;
+
     // Normal dari jumlah turunan semua kaskade.
     const slope = vec4(0).toVar();
     const compression = float(0).toVar();
@@ -85,7 +88,9 @@ export function createOceanMaterial({ spectrum, sky, noiseTexture, meshInfo, oce
       const detail = c.detail;
       // Kaskade detail dipudarkan dengan jarak: rata-ratanya nol di mip tinggi,
       // dan pudar lebih awal mencegah pola ubin terlihat di jarak menengah.
-      const w = detail ? smoothstep(detail.fadeEnd, detail.fadeStart, dist) : float(1);
+      let w = detail ? smoothstep(detail.fadeEnd, detail.fadeStart, dist) : float(1);
+      // Di jalur wake riak kecil teredam (slick): air tampak lebih halus.
+      if (detail && wk) w = w.mul(wk.slick.mul(-0.75).add(1.0));
       let s = texture(c.texB, cuv);
       if (detail) {
         // Sampel kedua dengan koordinat diputar & diskalakan memecah pengulangan ubin.
@@ -104,6 +109,7 @@ export function createOceanMaterial({ spectrum, sky, noiseTexture, meshInfo, oce
       // Whitecap terutama dari ombak besar; kaskade chop hanya menambah sedikit.
       if (ci < 3) compression.addAssign(texture(c.texA, cuv).w.mul(w).mul(ci < 2 ? 1.0 : 0.45));
     }
+    if (wk) slope.assign(slope.add(vec4(wk.gradient, 0.0, 0.0)));
     const N = normalize(
       vec3(slope.x.negate().div(max(slope.z.add(1.0), 0.25)), 1.0, slope.y.negate().div(max(slope.w.add(1.0), 0.25))),
     ).toVar();
@@ -152,6 +158,11 @@ export function createOceanMaterial({ spectrum, sky, noiseTexture, meshInfo, oce
     const thin = mix(0.45, 1.25, NdotV.oneMinus());
     const sss = u.sssColor.mul(sunColor.mul(backLit).mul(2.5).add(ambient.mul(0.35))).mul(crest2).mul(u.sssStrength).mul(thin);
     body.addAssign(sss);
+    if (wk) {
+      // Gelembung di bawah permukaan menghamburkan cahaya: air wake lebih terang & toska.
+      const aerated = u.scatterColor.mul(1.6).add(vec3(0.02, 0.05, 0.05)).mul(irradiance);
+      body.assign(mix(body, aerated, wk.aeration.mul(0.65)));
+    }
 
     const water = body.mul(fresnel.oneMinus()).add(skyReflection.mul(fresnel)).add(specular).toVar();
 
@@ -162,7 +173,9 @@ export function createOceanMaterial({ spectrum, sky, noiseTexture, meshInfo, oce
     const detail = texture(noiseTexture, foamUV.mul(3.1).add(0.37)).g;
     const pattern = clamp(cells.mul(0.8).add(detail.mul(0.5)).sub(0.2), 0.0, 1.0);
     // Pola sel hanya memecah tepi buih; inti whitecap tetap padat.
-    const foam = clamp(foamBase.mul(pattern.mul(1.4).add(0.3)), 0.0, 1.0).mul(smoothstep(9000, 2500, dist));
+    let foamAll = clamp(foamBase.mul(pattern.mul(1.4).add(0.3)), 0.0, 1.0);
+    if (wk) foamAll = max(foamAll, wk.foam);
+    const foam = foamAll.mul(smoothstep(9000, 2500, dist));
     const foamLit = ambient.add(sunColor.mul(NdotL.mul(0.75).add(0.25))).mul(u.foamAlbedo);
     water.assign(mix(water, foamLit, foam));
 
@@ -175,6 +188,7 @@ export function createOceanMaterial({ spectrum, sky, noiseTexture, meshInfo, oce
     if (debugView === 'foam') return vec4(compression.mul(2.0), foamBase, foam, 1.0);
     if (debugView === 'normal') return vec4(N.mul(0.5).add(0.5), 1.0);
     if (debugView === 'height') return vec4(vec3(crest), 1.0);
+    if (debugView === 'wake' && wk) return vec4(wk.foam, wk.aeration, wk.slick, 1.0);
 
     return vec4(mix(water, fogColor, fogAmount), 1.0);
   })();

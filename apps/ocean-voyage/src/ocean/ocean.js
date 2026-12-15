@@ -4,13 +4,14 @@ import { WaveSpectrum } from './waves.js';
 import { WaveBaker } from './waveBaker.js';
 import { createPolarGeometry } from './oceanMesh.js';
 import { createOceanMaterial } from './oceanMaterial.js';
+import { Wake } from './wake.js';
 
 /**
  * Laut: spektrum Gerstner (CPU) → bake ke tekstur (GPU) → mesh polar + material.
- * Modul lain cukup memakai `update()` dan `heightAt()` / `displacementAt()`.
+ * Modul lain cukup memakai `update()`, `setShip()` dan `heightAt()` / `displacementAt()`.
  */
 export class Ocean {
-  constructor(renderer, backend, { oceanConfig, sky, noiseTexture, debugView = null }) {
+  constructor(renderer, backend, { oceanConfig, wakeConfig, sky, noiseTexture, debugView = null }) {
     this.config = oceanConfig;
     this.sky = sky;
 
@@ -42,6 +43,8 @@ export class Ocean {
       reflectionStrength: uniform(oceanConfig.shading.reflectionStrength),
     };
 
+    this.wake = wakeConfig ? new Wake(wakeConfig, noiseTexture) : null;
+
     const meshInfo = createPolarGeometry(oceanConfig.mesh);
     this.meshInfo = meshInfo;
     this.material = createOceanMaterial({
@@ -51,6 +54,7 @@ export class Ocean {
       meshInfo,
       oceanConfig,
       uniforms: this.uniforms,
+      wake: this.wake,
       debugView,
     });
 
@@ -80,7 +84,13 @@ export class Ocean {
     u.foamAlbedo.value = water.foamAlbedo;
     u.roughnessScale.value = water.roughnessScale;
 
+    this.wake?.update(dt);
     this.baker.bake();
+  }
+
+  /** Kapal yang meninggalkan jejak (wake) di permukaan. */
+  setShip(ship) {
+    this.wake?.setShip(ship);
   }
 
   /** Tinggi permukaan air di posisi lokal (x, z), meter. */
