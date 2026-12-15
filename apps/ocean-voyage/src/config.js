@@ -19,12 +19,129 @@ export const config = {
 
   camera: {
     fov: 55,
+    // Rentang slider FOV di panel (derajat, vertikal).
+    fovRange: [30, 90],
+    // Kecepatan FOV menuju nilai slider (1/detik). Besar = cepat.
+    fovDamping: 5,
     near: 0.5,
     far: 60000,
-    // Posisi awal relatif terhadap tengah kapal (dipakai sebelum kamera chase di Fase 4).
-    // Kamera orbit ikut bergeser bersama kapal.
-    position: [62, 30, 150],
-    target: [0, 9, -10],
+
+    // Kamera chase: di belakang dan sedikit di atas kapal, posisi relatif kapal (m).
+    chase: {
+      distance: 215, // di belakang tengah kapal
+      height: 34, // di atas permukaan laut rata-rata
+      lateral: 0, // geser ke kanan (+) / kiri (-)
+      lookAhead: 40, // titik bidik di depan tengah kapal
+      lookHeight: 6,
+      // Redaman (1/detik): kecil = kamera lebih "malas" mengikuti belokan & heave.
+      positionDamping: 1.4,
+      targetDamping: 2.6,
+      // Porsi heave kapal yang ikut dirasakan kamera, dan kemiringan horizon dari roll kapal.
+      heaveFollow: 0.35,
+      rollFollow: 0.18,
+      // Goyangan pelan seperti kamera di kapal pengiring (m, Hz).
+      swayAmplitude: 0.7,
+      swayFrequency: 0.09,
+      // Jarak minimum kamera dari permukaan air (m).
+      minClearance: 4,
+    },
+
+    // Kamera orbit: drag untuk memutar mengelilingi kapal; ikut bergeser bersama kapal.
+    orbit: {
+      position: [62, 30, 150], // posisi awal relatif tengah kapal
+      targetHeight: 9,
+      minDistance: 35,
+      maxDistance: 1200,
+    },
+  },
+
+  // Post-processing (urutan: bloom → white balance/saturasi/kontras → tone mapping
+  // → lift/gamma/gain + split toning → FXAA → vignette + grain).
+  postfx: {
+    enabled: true,
+    // Anti-aliasing murah setelah tone mapping. Matikan kalau GPU sangat lemah.
+    fxaa: true,
+    // Kecepatan transisi antar preset grade.
+    transitionSpeed: 2.2,
+    grain: {
+      // Amplitudo maksimum grain saat slider = 1 (dalam nilai warna 0..1).
+      intensity: 0.085,
+      // Ukuran butir dalam piksel layar (CSS px); dikalikan devicePixelRatio.
+      size: 1.15,
+    },
+    vignette: {
+      // Mulai & akhir gradasi vignette (0 = tengah layar, 1 = sudut).
+      start: 0.5,
+      end: 1.12,
+    },
+  },
+
+  // Preset color grading. Warna linear; lift/gain/split tint dalam ruang tampilan.
+  //  bloom*       : kekuatan, radius (0..1), ambang luminans & kelembutan ambang
+  //  exposureBias : stop (+1 = 2x lebih terang) di atas exposure preset cahaya
+  //  temperature  : -1 dingin .. +1 hangat; tint: -1 hijau .. +1 magenta
+  //  saturation, contrast: 1 = netral
+  //  lift/gamma/gain: koreksi bayangan/midtone/highlight per kanal
+  //  shadowTint/highlightTint + splitAmount: split toning
+  //  vignette     : kegelapan sudut (0..1)
+  gradePresets: {
+    softGlow: {
+      label: 'Soft glow',
+      bloomStrength: 0.26,
+      bloomRadius: 0.7,
+      bloomThreshold: 0.78,
+      bloomSoftness: 0.45,
+      exposureBias: 0.05,
+      temperature: 0.1,
+      tint: 0.02,
+      saturation: 0.94,
+      contrast: 0.92,
+      lift: [0.015, 0.017, 0.024],
+      gamma: [1.04, 1.03, 1.02],
+      gain: [1.0, 0.985, 0.96],
+      shadowTint: [0.01, 0.02, 0.05],
+      highlightTint: [0.06, 0.03, 0.0],
+      splitAmount: 0.5,
+      vignette: 0.16,
+    },
+    cinematic: {
+      label: 'Cinematic',
+      bloomStrength: 0.22,
+      bloomRadius: 0.55,
+      bloomThreshold: 0.8,
+      bloomSoftness: 0.35,
+      exposureBias: -0.08,
+      temperature: 0.03,
+      tint: 0.0,
+      saturation: 0.86,
+      contrast: 1.14,
+      lift: [0.0, 0.012, 0.02],
+      gamma: [0.98, 1.0, 1.02],
+      gain: [1.03, 1.0, 0.96],
+      shadowTint: [-0.02, 0.025, 0.05],
+      highlightTint: [0.07, 0.035, -0.02],
+      splitAmount: 0.75,
+      vignette: 0.3,
+    },
+    natural: {
+      label: 'Natural',
+      bloomStrength: 0.1,
+      bloomRadius: 0.35,
+      bloomThreshold: 0.95,
+      bloomSoftness: 0.2,
+      exposureBias: 0.0,
+      temperature: 0.0,
+      tint: 0.0,
+      saturation: 1.0,
+      contrast: 1.0,
+      lift: [0.0, 0.0, 0.0],
+      gamma: [1.0, 1.0, 1.0],
+      gain: [1.0, 1.0, 1.0],
+      shadowTint: [0.0, 0.0, 0.0],
+      highlightTint: [0.0, 0.0, 0.0],
+      splitAmount: 0.0,
+      vignette: 0.1,
+    },
   },
 
   sky: {
@@ -330,9 +447,17 @@ export const config = {
   initial: {
     light: 'brightDay',
     water: 'nordicSlate',
+    grade: 'cinematic',
+    shot: 'chase', // 'chase' | 'orbit'
+    grain: 0.3,
   },
 
   hud: {
     showFps: true,
+  },
+
+  ui: {
+    // Panel kontrol bawah tampil saat start (tombol H untuk sembunyi/tampil).
+    panelVisible: true,
   },
 };

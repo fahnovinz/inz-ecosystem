@@ -4,8 +4,8 @@ Scene laut sinematik di browser: kapal berlayar di laut lepas dengan langit bera
 Dibangun dengan three.js `WebGPURenderer` + TSL (Three Shading Language). Kalau browser
 tidak punya WebGPU, renderer otomatis jatuh ke WebGL2 dengan shader yang sama.
 
-> Status: **Fase 3 selesai** (langit, laut, kapal perusak + jejak buih). Kamera chase,
-> post-processing, dan panel kontrol menyusul di Fase 4.
+> Status: **Fase 4 selesai** (langit, laut, kapal perusak + jejak buih, kamera chase,
+> post-processing, panel kontrol). Optimasi performa dan uji resolusi rendah menyusul di Fase 5.
 
 ## Menjalankan
 
@@ -28,6 +28,12 @@ Buka `http://localhost:5173`. Untuk build produksi: `npm run build`, lalu `npm r
 | `?water=nordicSlate` | Preset air awal: `nordicSlate`, `tropical`, `deepOcean` |
 | `?t=20` | Bekukan waktu simulasi laut di detik ke-20 (untuk membandingkan screenshot) |
 | `?buoys` | Tampilkan 9 pelampung debug di tinggi air hasil hitungan CPU |
+| `?grade=cinematic` | Preset grade awal: `softGlow`, `cinematic`, `natural` |
+| `?shot=orbit` | Mode kamera awal: `chase` (default) atau `orbit` |
+| `?fov=45` | FOV awal (30–90 derajat) |
+| `?grain=0.5` | Kekuatan grain awal (0–1) |
+| `?panel=0` | Mulai dengan panel tersembunyi |
+| `?nopost` | Matikan post-processing (untuk membandingkan performa) |
 | `?debug=foam` | Tampilan debug laut: `foam`, `normal`, `height`, atau `wake` (R = buih, G = aerasi, B = slick) |
 
 Parameter bisa digabung, misalnya `?light=goldenHour&water=tropical`.
@@ -35,15 +41,31 @@ Parameter bisa digabung, misalnya `?light=goldenHour&water=tropical`.
 Badge di pojok kiri atas menunjukkan backend aktif (biru = WebGPU, oranye = WebGL2).
 Arahkan kursor ke badge oranye untuk melihat alasan fallback.
 
-## Kontrol (sementara)
+## Kontrol
 
-Kamera orbit ikut bergeser bersama kapal. Kamera chase dan panel kontrol datang di Fase 4.
+### Panel bawah
+
+Panel horizontal di bawah layar. Di layar sempit (HP portrait) panel bisa digeser ke samping.
+
+| Kontrol | Pilihan |
+|---------|---------|
+| **Grade** | Soft glow · Cinematic · Natural (transisi halus) |
+| **Light** | Bright day · Overcast · Golden hour · Storm (langit, matahari, ombak, kabut ikut berubah) |
+| **Water** | Nordic slate · Tropical · Deep ocean |
+| **Shot** | Orbit · Chase |
+| **FOV** | Slider 30–90° (berubah halus seperti zoom lensa) |
+| **Grain** | Slider 0–1 |
+
+### Keyboard, mouse, dan sentuhan
 
 | Input | Aksi |
 |-------|------|
-| Drag mouse / sentuh | Putar kamera (orbit) |
-| Scroll / pinch | Zoom |
+| `H` | Sembunyikan/tampilkan panel (di HP: tombol **Kontrol** di kanan bawah) |
+| `C` | Ganti shot: chase ↔ orbit |
 | `F` | Tampilkan/sembunyikan FPS |
+| Drag mouse / satu jari | Putar kamera (mode orbit) |
+| Scroll / pinch | Zoom (mode orbit) |
+| Klik kanan + drag / dua jari | Geser kamera (mode orbit) |
 
 ## Mengganti model kapal
 
@@ -88,6 +110,9 @@ src/
   ship/shipMaterials.js material kapal (cat haze gray, boot topping, dek helikopter)
   ship/shipLoader.js   muat GLB dari public/models, fallback ke kapal prosedural
   ship/ship.js         gerak maju + apung (heave, pitch, roll)
+  camera/cameraRig.js  kamera chase (diredam) + orbit, FOV halus, transisi antar mode
+  postfx/postfx.js     bloom, color grading, tone mapping, FXAA, vignette, grain
+  ui/panel.js          panel kontrol bawah (Tweakpane + plugin-essentials)
   ui/hud.js            badge backend + FPS
 ```
 
@@ -142,4 +167,24 @@ src/
   ikut bergeser bersama kapal. Trade-off: model analitik mengasumsikan kapal berlayar lurus.
 - **Bayangan**: matahari memberi bayangan ke kapal sendiri (shadow map 2048², area ±95 m
   mengikuti kapal). Laut tidak menerima bayangan; itu sengaja, demi performa.
+- **Kamera chase**: di belakang dan sedikit di atas kapal (215 m di belakang, 34 m di atas
+  air). Gerak maju kapal diikuti langsung tanpa lag, sementara posisi relatif terhadap kapal
+  diredam dalam koordinat silinder. Jadi saat pindah dari orbit, kamera berayun melengkung
+  mengelilingi kapal dan tidak menembus lambung. Kamera ikut sedikit heave dan roll kapal,
+  ditambah goyangan pelan seperti kamera di kapal pengiring, dan selalu dijaga di atas air.
+- **Post-processing** (RenderPipeline three.js, satu rantai TSL untuk WebGPU & WebGL2):
+  1. Exposure, lalu bloom lembut setengah resolusi.
+  2. White balance, saturasi, dan kontras di ruang linear.
+  3. Tone mapping ACES.
+  4. Lift/gamma/gain dan split toning di ruang tampilan.
+  5. FXAA.
+  6. Vignette tipis dan grain film beranimasi (monokrom, paling terlihat di midtone).
+
+  Hasil kedua backend identik (selisih rata-rata 0,3/255).
+- **Color grading parametrik, bukan LUT 3D**: semua parameter berupa uniform, jadi
+  perpindahan preset halus tanpa kompilasi ulang shader dan bisa diatur di `config.js`.
+  Trade-off: look dari software grading eksternal tidak bisa diimpor langsung.
+- **Panel**: Tweakpane dengan plugin `@tweakpane/plugin-essentials` untuk tombol segmen
+  yang besar dan mudah disentuh. Plugin ini resmi dan berlisensi MIT.
 - **Aset**: tidak ada aset eksternal. Semua noise dan kapal dibuat prosedural saat start.
+- **Lisensi dependensi**: three.js, Tweakpane, plugin-essentials, dan Vite semuanya MIT.
