@@ -44,23 +44,28 @@ berarti Windows (biasanya **Smart App Control**) memblokir modul native milik Ro
 bundler di dalam Vite 8. Saran "hapus package-lock.json" di pesan error itu tidak akan
 menolong. Ada dua jalan keluar:
 
-1. **Pakai Rolldown versi WebAssembly** (tanpa mengubah pengaturan Windows):
+1. **Jalankan tanpa bundler** (tanpa mengubah pengaturan Windows):
 
    ```powershell
-   npm run setup:wasm
-   npm run dev
+   npm run serve
    ```
 
-   Versi WebAssembly dijalankan oleh `node.exe` sendiri, jadi tidak diblokir. Sedikit lebih
-   lambat saat start, tapi tidak memengaruhi FPS di browser. Peringatan
-   `ExperimentalWarning: WASI` di terminal boleh diabaikan. Ulangi `npm run setup:wasm`
-   setiap kali habis menjalankan `npm install`. `npm run build` juga tetap jalan, karena
-   kalau lightningcss diblokir, CSS cukup tidak di-minify.
+   Lalu buka `http://localhost:5173`. `scripts/serve.mjs` hanya memakai modul bawaan Node.js,
+   jadi tidak ada yang bisa diblokir. File disajikan apa adanya, dan `index.html` disisipi
+   *import map* supaya browser memuat three.js dan Tweakpane langsung dari `node_modules`.
+   Tampilan dan performanya sama dengan `npm run dev`. Bedanya hanya tidak ada hot reload
+   (refresh browser setelah mengubah kode), dan `npm run build` tetap butuh Vite.
+   Opsi lain: `npm run serve -- --port 8080`, atau `npm run serve -- --host` supaya bisa
+   dibuka dari HP di jaringan yang sama (dari alamat jaringan browser memakai WebGL2,
+   karena WebGPU butuh localhost atau HTTPS).
 2. **Matikan Smart App Control**: *Windows Security → App & browser control → Smart App
-   Control → Off*. Semua modul native lalu jalan normal. Trade-off: perlindungan Windows
-   berkurang, dan di sebagian versi Windows 11 fitur ini tidak bisa dinyalakan lagi tanpa
-   reset/instal ulang Windows. Kalau laptop dikelola kantor (kebijakan WDAC), opsi ini
-   biasanya tidak tersedia; pakai opsi 1.
+   Control → Off*. Setelah itu `npm run dev` dan `npm run build` jalan normal. Trade-off:
+   perlindungan Windows berkurang, dan di sebagian versi Windows 11 fitur ini tidak bisa
+   dinyalakan lagi tanpa reset/instal ulang Windows. Kalau laptop dikelola kantor
+   (kebijakan WDAC), opsi ini biasanya tidak tersedia; pakai opsi 1.
+
+Rolldown memang punya versi WebAssembly, tapi versi itu belum bisa membaca path Windows
+(`C:\...`), jadi tidak dipakai sebagai solusi.
 
 ### Parameter URL (untuk tes)
 
@@ -157,7 +162,7 @@ src/
   postfx/postfx.js     bloom, color grading, tone mapping, FXAA, vignette, grain
   ui/panel.js          panel kontrol bawah (Tweakpane + plugin-essentials)
   ui/hud.js            badge backend + FPS
-scripts/setup-wasm.mjs pasang Rolldown versi WebAssembly (untuk Windows yang memblokir modul native)
+scripts/serve.mjs     server tanpa bundler (`npm run serve`), cadangan kalau Vite tidak bisa jalan
 ```
 
 ## Catatan teknis

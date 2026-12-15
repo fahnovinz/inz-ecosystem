@@ -69,5 +69,6 @@ export async function loadShipModel(shipConfig, noiseTexture) {
       console.warn('[ship] gagal memuat model, memakai kapal prosedural.', err);
     }
   }
+  console.info(`[ship] ${modelConfig.url ?? 'model'} tidak ada → memakai kapal perusak prosedural (404 untuk file itu normal).`);
   return createDestroyerModel(shipConfig, noiseTexture);
 }
