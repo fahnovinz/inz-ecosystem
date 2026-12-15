@@ -1,0 +1,79 @@
+:root {
+  color-scheme: dark;
+  --hud-bg: rgba(8, 12, 18, 0.55);
+  --hud-fg: #dfe7ee;
+  --hud-dim: #8ea0b0;
+  --accent: #7cc4e8;
+  --warn: #f0b35a;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: #0b1118;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  -webkit-tap-highlight-color: transparent;
+}
+
+#app {
+  position: fixed;
+  inset: 0;
+}
+
+#app canvas {
+  display: block;
+  width: 100% !important;
+  height: 100% !important;
+  touch-action: none;
+}
+
+#hud {
+  position: fixed;
+  top: calc(10px + env(safe-area-inset-top));
+  left: calc(10px + env(safe-area-inset-left));
+  display: flex;
+  gap: 8px;
+  font: 500 12px/1 ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  color: var(--hud-fg);
+  pointer-events: none;
+  user-select: none;
+}
+
+#hud span:empty {
+  display: none;
+}
+
+#hud span {
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: var(--hud-bg);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+}
+
+#hud-backend[data-backend="webgpu"] {
+  color: var(--accent);
+}
+
+#hud-backend[data-backend="webgl2"] {
+  color: var(--warn);
+}
+
+#boot-error {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  color: var(--hud-fg);
+  font-size: 15px;
+  line-height: 1.5;
+  text-align: center;
+  white-space: pre-line;
+}
