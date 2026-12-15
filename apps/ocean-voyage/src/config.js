@@ -72,6 +72,10 @@ export const config = {
       windSpeed: 9,
       windDirection: 210,
       exposure: 0.52,
+      // Kondisi laut: skala tinggi ombak, ketajaman puncak, kepadatan kabut.
+      waveScale: 0.6,
+      choppiness: 0.8,
+      fogDensity: 0.00011,
     },
     overcast: {
       label: 'Overcast',
@@ -90,6 +94,9 @@ export const config = {
       windSpeed: 13,
       windDirection: 200,
       exposure: 0.62,
+      waveScale: 0.68,
+      choppiness: 0.8,
+      fogDensity: 0.00016,
     },
     goldenHour: {
       label: 'Golden hour',
@@ -108,6 +115,9 @@ export const config = {
       windSpeed: 7,
       windDirection: 230,
       exposure: 0.95,
+      waveScale: 0.42,
+      choppiness: 0.7,
+      fogDensity: 0.0001,
     },
     storm: {
       label: 'Storm',
@@ -126,12 +136,127 @@ export const config = {
       windSpeed: 26,
       windDirection: 190,
       exposure: 0.78,
+      waveScale: 1.0,
+      choppiness: 0.95,
+      fogDensity: 0.00032,
     },
   },
 
-  // Preset yang aktif saat aplikasi dibuka. Bisa juga lewat URL: ?light=goldenHour
+  ocean: {
+    gravity: 9.81,
+    // Arah rambat ombak (azimuth, derajat). 160 = datang dari depan-kiri kapal.
+    waveDirection: 160,
+    // Seed acak untuk spektrum gelombang (ganti untuk pola laut berbeda).
+    seed: 7,
+    // Resolusi tekstur hasil bake per kaskade.
+    textureSize: 256,
+
+    // Kaskade Gerstner. Tiap kaskade = sekumpulan gelombang yang periodik dalam
+    // satu ubin (tileSize, meter), di-bake ke tekstur tiap frame.
+    // `displace: true` = ikut menggeser vertex (geometri + apung kapal);
+    // false = hanya normal & buih (detail permukaan).
+    // Ukuran ubin sengaja tidak kelipatan satu sama lain agar pengulangan tidak terlihat.
+    cascades: [
+      { name: 'swell', tileSize: 613, minWavelength: 34, maxWavelength: 220, waves: 16, steepness: 0.065, spread: 28, displace: true },
+      { name: 'wind', tileSize: 97.3, minWavelength: 5.2, maxWavelength: 28, waves: 16, steepness: 0.085, spread: 55, displace: true },
+      {
+        name: 'chop',
+        tileSize: 17.1,
+        minWavelength: 0.8,
+        maxWavelength: 4.6,
+        waves: 16,
+        steepness: 0.075,
+        spread: 90,
+        displace: false,
+        // fadeStart/fadeEnd (m): detail penuh di bawah fadeStart, hilang di fadeEnd.
+        detail: { fadeStart: 60, fadeEnd: 420, angle: 0.63, scale: 0.71 },
+      },
+      {
+        name: 'ripple',
+        tileSize: 3.13,
+        minWavelength: 0.14,
+        maxWavelength: 0.8,
+        waves: 12,
+        steepness: 0.075,
+        spread: 120,
+        displace: false,
+        textureSize: 128,
+        detail: { fadeStart: 8, fadeEnd: 70, angle: 1.17, scale: 0.67 },
+      },
+    ],
+
+    mesh: {
+      // Mesh polar yang mengikuti kamera: rapat di dekat, jarang ke horizon.
+      segments: 320,
+      innerRadius: 0.5,
+      outerRadius: 32000,
+      // >1 = cincin radial lebih jarang dari jarak antar segmen (hemat vertex,
+      // aman karena permukaan jauh dilihat dari sudut sangat landai).
+      radialStretch: 2.0,
+      // Displacement dipudarkan pelan-pelan menjelang batas luar.
+      displacementFadeStart: 6000,
+      displacementFadeEnd: 16000,
+    },
+
+    shading: {
+      // Kekasaran (GGX alpha) dekat kamera dan di kejauhan.
+      roughnessNear: 0.08,
+      roughnessFar: 0.3,
+      roughnessDistance: 1800,
+      // Sigma kemiringan untuk Fresnel (lihat oceanMaterial): dekat vs jauh.
+      fresnelSigmaNear: 0.04,
+      fresnelSigmaFar: 0.2,
+      sunSpecular: 3.0,
+      reflectionStrength: 1.0,
+      // Tinggi kamera di atas air untuk kabut: kabut ditipiskan bila kamera tinggi.
+      fogHeightFalloff: 0.0015,
+    },
+
+    foam: {
+      // Buih muncul saat permukaan "terkompresi" (Jacobian < 1).
+      threshold: 0.24,
+      softness: 0.22,
+      coverage: 1.0,
+      // Skala tekstur buih (meter per ubin noise).
+      textureScale: 9,
+    },
+  },
+
+  // Preset warna air. Nilai warna dalam ruang linear.
+  waterPresets: {
+    nordicSlate: {
+      label: 'Nordic slate',
+      deepColor: [0.006, 0.02, 0.026],
+      scatterColor: [0.03, 0.1, 0.1],
+      sssColor: [0.06, 0.2, 0.17],
+      sssStrength: 0.9,
+      foamAlbedo: 0.78,
+      roughnessScale: 1.15,
+    },
+    tropical: {
+      label: 'Tropical',
+      deepColor: [0.0, 0.045, 0.07],
+      scatterColor: [0.02, 0.2, 0.22],
+      sssColor: [0.06, 0.55, 0.48],
+      sssStrength: 1.5,
+      foamAlbedo: 0.92,
+      roughnessScale: 0.9,
+    },
+    deepOcean: {
+      label: 'Deep ocean',
+      deepColor: [0.0, 0.008, 0.03],
+      scatterColor: [0.004, 0.035, 0.09],
+      sssColor: [0.02, 0.13, 0.25],
+      sssStrength: 0.8,
+      foamAlbedo: 0.85,
+      roughnessScale: 1.0,
+    },
+  },
+
+  // Preset yang aktif saat aplikasi dibuka. Bisa juga lewat URL: ?light=goldenHour&water=tropical
   initial: {
     light: 'brightDay',
+    water: 'nordicSlate',
   },
 
   hud: {

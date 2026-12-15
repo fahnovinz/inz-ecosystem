@@ -24,28 +24,6 @@ import { atmosphereCPU, computeAtmosphereCoefficients, createAtmosphereNode, ext
 const EARTH_RADIUS = 6.36e6;
 const DEG = Math.PI / 180;
 
-// Parameter preset yang di-interpolasi halus saat ganti preset.
-const SCALAR_KEYS = [
-  'sunElevation',
-  'sunIntensity',
-  'turbidity',
-  'rayleigh',
-  'mieCoefficient',
-  'mieDirectionalG',
-  'overcast',
-  'cloudCoverage',
-  'cloudDensity',
-  'cloudDarkness',
-  'windSpeed',
-  'exposure',
-];
-const ANGLE_KEYS = ['sunAzimuth', 'windDirection'];
-
-function shortestAngleLerp(a, b, t) {
-  let d = ((b - a + 540) % 360) - 180;
-  return a + d * t;
-}
-
 /** Arah matahari dari elevasi/azimuth (derajat). Azimuth 0 = -Z, 90 = +X. */
 export function sunDirectionFromAngles(elevationDeg, azimuthDeg, out = new THREE.Vector3()) {
   const e = elevationDeg * DEG;
@@ -65,9 +43,6 @@ export class Sky {
     this.config = skyConfig;
     this.noiseTexture = noiseTexture;
 
-    this.state = null;
-    this.target = null;
-
     // Nilai turunan di CPU (dipakai modul lain, misal lampu kapal di Fase 3).
     this.sunDirection = new THREE.Vector3(0, 1, 0);
     this.sunColor = new THREE.Color();
@@ -75,7 +50,10 @@ export class Sky {
     this.skyHorizon = new THREE.Color();
     this.exposure = 0.5;
 
-    this._coeff = { sunE: 0, betaR: new THREE.Vector3(), betaM: new THREE.Vector3(), mieG: 0.8 };
+    this._coeff = { sunE: 0, betaR: new THREE.Vector3(), betaM: new THREE.Vector3(), mieG: 0.8, compression: 0 };
+    this._atmParams = { rayleigh: 1, turbidity: 2, mieCoefficient: 0.005, mieDirectionalG: 0.8, compression: skyConfig.horizonCompression };
+    this._overcastColor = new THREE.Color();
+    this._overcast = 0;
     this._cloudOffset = new THREE.Vector2(0.13, 0.71);
     this._cloudOffset2 = new THREE.Vector2(0.52, 0.27);
 
@@ -113,9 +91,12 @@ export class Sky {
     this.radiance = this._createSkyNode({ clouds: this._cloudsFull, sunDisc: true });
     /** Versi lebih murah untuk pantulan: awan tanpa detail, tanpa piringan matahari. */
     this.reflectionRadiance = this._createSkyNode({ clouds: this._cloudsCheap, sunDisc: false });
-    /** Warna kabut: atmosfer di dekat horizon pada azimuth yang sama, tanpa awan. */
+    /**
+     * Warna kabut: atmosfer tepat di horizon pada azimuth yang sama (tanpa awan),
+     * persis sama dengan warna kubah langit di garis horizon → sambungan mulus.
+     */
     this.fogColor = Fn(([dir]) => {
-      const flat = normalize(vec3(dir.x, max(dir.y, 0.0).mul(0.35).add(0.02), dir.z));
+      const flat = normalize(vec3(dir.x, 0.0, dir.z).add(vec3(0.0, 1e-4, 0.0)));
       return this.atmosphere(flat);
     });
 
@@ -222,45 +203,29 @@ export class Sky {
     return mesh;
   }
 
-  /** Pindah ke preset cahaya. `instant` = tanpa transisi. */
-  applyLightPreset(preset, { instant = false } = {}) {
-    const snapshot = {};
-    for (const key of [...SCALAR_KEYS, ...ANGLE_KEYS]) snapshot[key] = preset[key];
-    snapshot.overcastColor = new THREE.Color().fromArray(preset.overcastColor);
-    this.target = snapshot;
-
-    if (instant || !this.state) {
-      this.state = { ...snapshot, overcastColor: snapshot.overcastColor.clone() };
-      this._refresh(0);
-    }
-  }
-
-  /** Atur posisi matahari langsung (derajat). */
-  setSun(elevationDeg, azimuthDeg) {
-    if (!this.target) return;
-    this.target.sunElevation = elevationDeg;
-    this.target.sunAzimuth = azimuthDeg;
-  }
-
-  update(dt, camera) {
-    if (!this.state) return;
-
-    const t = 1 - Math.exp(-dt * this.config.transitionSpeed);
-    for (const key of SCALAR_KEYS) this.state[key] += (this.target[key] - this.state[key]) * t;
-    for (const key of ANGLE_KEYS) this.state[key] = shortestAngleLerp(this.state[key], this.target[key], t);
-    this.state.overcastColor.lerp(this.target.overcastColor, t);
-
-    this._refresh(dt);
+  /**
+   * @param {number} dt
+   * @param {THREE.Camera} camera
+   * @param {object} light state preset cahaya (dari PresetBlender)
+   */
+  update(dt, camera, light) {
+    this._refresh(dt, light);
     this.mesh.position.copy(camera.position);
   }
 
-  _refresh(dt) {
-    const s = this.state;
+  _refresh(dt, s) {
     const u = this.uniforms;
     const c = this.config.clouds;
 
     sunDirectionFromAngles(s.sunElevation, s.sunAzimuth, this.sunDirection);
-    computeAtmosphereCoefficients(this.sunDirection, { ...s, compression: this.config.horizonCompression }, this._coeff);
+    const p = this._atmParams;
+    p.rayleigh = s.rayleigh;
+    p.turbidity = s.turbidity;
+    p.mieCoefficient = s.mieCoefficient;
+    p.mieDirectionalG = s.mieDirectionalG;
+    computeAtmosphereCoefficients(this.sunDirection, p, this._coeff);
+    this._overcastColor.fromArray(s.overcastColor);
+    this._overcast = s.overcast;
 
     u.sunDir.value.copy(this.sunDirection);
     u.betaR.value.copy(this._coeff.betaR);
@@ -268,7 +233,7 @@ export class Sky {
     u.sunE.value = this._coeff.sunE;
     u.mieG.value = this._coeff.mieG;
     u.overcast.value = s.overcast;
-    u.overcastColor.value.copy(s.overcastColor);
+    u.overcastColor.value.copy(this._overcastColor);
     u.cloudCoverage.value = s.cloudCoverage;
     u.cloudDensity.value = s.cloudDensity;
     u.cloudDarkness.value = s.cloudDarkness;
@@ -310,13 +275,14 @@ export class Sky {
   }
 
   _skyCPU(dir, outColor) {
-    const s = this.state;
+    const oc = this._overcastColor;
+    const k = this._overcast;
     const clear = atmosphereCPU(dir, this.sunDirection, this._coeff, _v2);
     const grey = THREE.MathUtils.lerp(0.82, 1.08, Math.sqrt(Math.max(dir.y, 0)));
     outColor.setRGB(
-      THREE.MathUtils.lerp(clear.x, s.overcastColor.r * grey, s.overcast),
-      THREE.MathUtils.lerp(clear.y, s.overcastColor.g * grey, s.overcast),
-      THREE.MathUtils.lerp(clear.z, s.overcastColor.b * grey, s.overcast),
+      THREE.MathUtils.lerp(clear.x, oc.r * grey, k),
+      THREE.MathUtils.lerp(clear.y, oc.g * grey, k),
+      THREE.MathUtils.lerp(clear.z, oc.b * grey, k),
     );
     return outColor;
   }
